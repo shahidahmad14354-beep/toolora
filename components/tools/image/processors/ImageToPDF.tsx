@@ -15,6 +15,23 @@ import {
 import PDFUploader from '../../pdf/PDFUploader';
 import { downloadBlob, formatBytes, getBaseFileName, loadImageFromFile } from '../imageUtils';
 
+function canvasToPngBytes(canvas: HTMLCanvasElement): Promise<Uint8Array> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(async (blob) => {
+      if (!blob) {
+        reject(new Error('Could not encode image to PNG.'));
+        return;
+      }
+      try {
+        const buffer = await blob.arrayBuffer();
+        resolve(new Uint8Array(buffer));
+      } catch (err) {
+        reject(err);
+      }
+    }, 'image/png');
+  });
+}
+
 export default function ImageToPDF() {
   const [files, setFiles] = useState<File[]>([]);
   const [pageMode, setPageMode] = useState<'fit' | 'a4'>('fit');
@@ -70,8 +87,7 @@ export default function ImageToPDF() {
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(img, 0, 0);
 
-        const pngDataUrl = canvas.toDataURL('image/png');
-        const pngBytes = await fetch(pngDataUrl).then((r) => r.arrayBuffer());
+        const pngBytes = await canvasToPngBytes(canvas);
         const embedded = await pdfDoc.embedPng(pngBytes);
 
         if (pageMode === 'a4') {
