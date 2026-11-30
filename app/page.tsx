@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   ArrowRight,
   Calculator,
@@ -550,7 +551,7 @@ export default function TooloraHubPage() {
 
       <footer className="w-full border-t border-slate-200 bg-white py-4">
         <div
-          className={`${containerWidthClass} flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 text-center sm:text-left`}
+          className={`${containerWidthClass} flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 text-center sm:text-left`}
         >
           <p>
             &copy;{" "}
@@ -558,6 +559,25 @@ export default function TooloraHubPage() {
             <strong className="text-slate-800">Toolora</strong>. Built by{" "}
             <strong className="text-slate-800">Shahid Ahmad</strong>.
           </p>
+
+          <nav
+            aria-label="Footer navigation"
+            className="flex flex-wrap items-center justify-center gap-4 font-medium text-slate-600"
+          >
+            <Link href="/about" className="hover:text-indigo-600 hover:underline">
+              About
+            </Link>
+            <Link href="/contact" className="hover:text-indigo-600 hover:underline">
+              Contact
+            </Link>
+            <Link href="/privacy" className="hover:text-indigo-600 hover:underline">
+              Privacy Policy
+            </Link>
+            <Link href="/terms" className="hover:text-indigo-600 hover:underline">
+              Terms of Service
+            </Link>
+          </nav>
+
           <p>
             All-in-One Browser Tools &bull; Calculators, PDF, Office &amp; Image
           </p>
