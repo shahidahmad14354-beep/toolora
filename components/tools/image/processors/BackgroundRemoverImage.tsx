@@ -1,34 +1,65 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Eraser,
   RotateCcw,
   CheckCircle2,
   AlertCircle,
   Loader2,
+  Download,
 } from 'lucide-react';
 import PDFUploader from '../../pdf/PDFUploader';
 import { downloadBlob, formatBytes, getBaseFileName } from '../imageUtils';
 
 export default function BackgroundRemoverImage() {
   const [file, setFile] = useState<File | null>(null);
+  const [sourcePreviewUrl, setSourcePreviewUrl] = useState<string | null>(null);
+  const [resultBlob, setResultBlob] = useState<Blob | null>(null);
+  const [resultPreviewUrl, setResultPreviewUrl] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [statusText, setStatusText] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [doneFileName, setDoneFileName] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!file) {
+      setSourcePreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setSourcePreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  useEffect(() => {
+    if (!resultBlob) {
+      setResultPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(resultBlob);
+    setResultPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [resultBlob]);
 
   const handleFileSelected = (incoming: File[]) => {
     const selected = incoming[0];
     if (!selected) return;
     setFile(selected);
+    setResultBlob(null);
     setErrorMsg(null);
     setDoneFileName(null);
+    setStatusText(null);
   };
 
   const handleReset = () => {
     setFile(null);
+    setSourcePreviewUrl(null);
+    setResultBlob(null);
+    setResultPreviewUrl(null);
     setErrorMsg(null);
     setDoneFileName(null);
+    setStatusText(null);
     setIsProcessing(false);
   };
 
@@ -37,35 +68,54 @@ export default function BackgroundRemoverImage() {
     setIsProcessing(true);
     setErrorMsg(null);
     setDoneFileName(null);
+    setStatusText('Loading AI background model...');
 
     try {
-      const moduleName = '@imgly/background-removal';
-      const bgMod = (await import(/* webpackIgnore: true */ moduleName)) as {
-        removeBackground?: (input: File | Blob) => Promise<Blob>;
-        default?: (input: File | Blob) => Promise<Blob>;
-      };
+      const bgMod = await import('@imgly/background-removal');
+      const removeBackgroundFn = bgMod.removeBackground;
 
-      const fn = bgMod.removeBackground ?? bgMod.default;
-      if (typeof fn !== 'function') {
-        throw new Error('Background removal handler not found.');
+      if (typeof removeBackgroundFn !== 'function') {
+        throw new Error('removeBackground function was not found in @imgly/background-removal.');
       }
 
-      const outBlob = await fn(file);
+      const outBlob = await removeBackgroundFn(file, {
+        model: 'isnet_fp16',
+        output: {
+          format: 'image/png',
+          quality: 1,
+        },
+        progress: (key, current, total) => {
+          if (total > 0) {
+            const pct = Math.min(100, Math.round((current / total) * 100));
+            setStatusText(
+              key.includes('fetch') || key.includes('model')
+                ? `Preparing AI engine (${pct}%)...`
+                : `Removing background (${pct}%)...`
+            );
+          }
+        },
+      });
+
       const outName = `${getBaseFileName(file.name, 'image')}-no-bg.png`;
+      setResultBlob(outBlob);
       downloadBlob(outBlob, outName);
       setDoneFileName(outName);
+      setStatusText(null);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Background removal failed.';
-      setErrorMsg(
-        msg.toLowerCase().includes('fetch') ||
-          msg.toLowerCase().includes('module') ||
-          msg.toLowerCase().includes('cannot find')
-          ? 'Optional package @imgly/background-removal is not installed yet. Run "npm install @imgly/background-removal" to enable AI background removal.'
-          : msg
-      );
+      const rawMessage =
+        err instanceof Error ? err.message : 'Background removal failed in browser.';
+      setErrorMsg(rawMessage);
+      setStatusText(null);
     } finally {
       setIsProcessing(false);
     }
+  };
+
+  const handleDownloadAgain = () => {
+    if (!file || !resultBlob) return;
+    const outName = `${getBaseFileName(file.name, 'image')}-no-bg.png`;
+    downloadBlob(resultBlob, outName);
+    setDoneFileName(outName);
   };
 
   if (!file) {
@@ -98,7 +148,37 @@ export default function BackgroundRemoverImage() {
         </button>
       </div>
 
-      <div className="flex flex-col items-center">
+      {(sourcePreviewUrl || resultPreviewUrl) && (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {sourcePreviewUrl && (
+            <div className="rounded-xl border border-slate-200 bg-white p-3">
+              <p className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">
+                Original
+              </p>
+              <img
+                src={sourcePreviewUrl}
+                alt="Original image"
+                className="max-h-64 w-full rounded-lg object-contain"
+              />
+            </div>
+          )}
+
+          {resultPreviewUrl && (
+            <div className="rounded-xl border border-slate-200 bg-slate-100 p-3">
+              <p className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">
+                Background Removed
+              </p>
+              <img
+                src={resultPreviewUrl}
+                alt="Background removed preview"
+                className="max-h-64 w-full rounded-lg object-contain"
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="flex flex-col items-center gap-3">
         <button
           type="button"
           onClick={handleRemoveBg}
@@ -108,7 +188,7 @@ export default function BackgroundRemoverImage() {
           {isProcessing ? (
             <>
               <Loader2 className="h-5 w-5 animate-spin" />
-              <span>Removing Background...</span>
+              <span>{statusText ?? 'Removing Background...'}</span>
             </>
           ) : (
             <>
@@ -117,11 +197,22 @@ export default function BackgroundRemoverImage() {
             </>
           )}
         </button>
+
+        {resultBlob && !isProcessing && (
+          <button
+            type="button"
+            onClick={handleDownloadAgain}
+            className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-5 py-2 text-sm font-bold text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+          >
+            <Download className="h-4 w-4" />
+            <span>Download PNG Again</span>
+          </button>
+        )}
       </div>
 
       {errorMsg && (
-        <div className="flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          <AlertCircle className="h-4 w-4 shrink-0 text-amber-600" />
+        <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
           <span>{errorMsg}</span>
         </div>
       )}
